@@ -48,7 +48,8 @@
     .poi-sidebar.collapsed { flex-basis: 0; padding: 0; border: 0; overflow: hidden; }
     .sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
     .sidebar-heading h2 { margin: 0; font-size: 15px; }
-    .sidebar-toggle { border: 1px solid #dce4e8; border-radius: 8px; padding: 7px 9px; background: white; color: #34424e; cursor: pointer; }
+    .sidebar-toggle { position: absolute; z-index: 950; top: 24px; left: 330px; border: 1px solid #dce4e8; border-radius: 8px; padding: 7px 9px; background: white; color: #34424e; cursor: pointer; box-shadow: 0 2px 8px #17212b18; }
+    .poi-sidebar.collapsed + .sidebar-toggle { left: 12px; }
     .poi-count { color: #7a8791; font-size: 11px; }
     .poi-list-item { display: block; width: 100%; margin: 5px 0; border: 1px solid #edf0f2; border-radius: 10px; padding: 10px; background: #fff; text-align: left; cursor: pointer; }
     .poi-list-item:hover { border-color: #b7d4c9; background: #f7fbf9; }
@@ -149,10 +150,10 @@
       <aside class="poi-sidebar" id="poiSidebar" aria-label="Meine gespeicherten Orte">
         <div class="sidebar-heading">
           <div><h2>Meine Orte</h2><span class="poi-count" id="poiCount">0 Orte</span></div>
-          <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Seitenleiste einklappen">‹</button>
         </div>
         <div id="poiList"></div>
       </aside>
+      <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Seitenleiste einklappen">‹</button>
       <div class="map-main">
         <div class="pick-hint" id="pickHint">Tippe auf die Karte, um den Ort auszuwählen · Abbrechen mit Esc</div>
         <div id="map" role="application" aria-label="Karte von Karlsruhe. Mit Maus, Touch oder Tastatur verschiebbar und zoombar."></div>
