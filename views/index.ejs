@@ -425,6 +425,7 @@
       });
       const marker = L.marker([poi.lat, poi.lng], { icon });
       marker.poiData = poi;
+      marker.on("click", () => { if (tourPicking) toggleTourPoi(poi.id); });
       if (visibleCategories.has(poi.categoryId)) marker.addTo(map);
       marker.bindPopup(() => markerPopup(poi));
       markers.set(poi.id, marker);
@@ -857,7 +858,9 @@
         if (marker) map.removeLayer(marker);
         markers.delete(id);
         poisById.delete(id);
+        tours = tours.map((tour) => ({ ...tour, poiIds: tour.poiIds.filter((poiId) => poiId !== id) })).filter((tour) => tour.poiIds.length >= 2);
         renderPoiList();
+        renderTourList();
       } catch (error) {
         window.alert(error.message);
       }
