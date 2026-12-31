@@ -8,6 +8,16 @@ const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.DATA_DIR || "/app/data";
 const DATA_FILE = path.join(DATA_DIR, "data.json");
 
+const DEFAULT_CATEGORIES = [
+  { id: "sight", name: "Sehenswürdigkeit", color: "#d97706", icon: "🏛️" },
+  { id: "park", name: "Park", color: "#26945a", icon: "🌳" },
+  { id: "restaurant", name: "Restaurant", color: "#dc4b45", icon: "🍽️" },
+  { id: "cafe", name: "Café", color: "#9b6b43", icon: "☕" },
+  { id: "culture", name: "Kultur", color: "#8657c5", icon: "🎭" },
+  { id: "education", name: "Bildung", color: "#3478c8", icon: "🎓" },
+  { id: "other", name: "Sonstiges", color: "#64748b", icon: "📍" }
+];
+
 app.set("view engine", "ejs");
 app.use(express.json({ limit: "100kb" }));
 
@@ -15,16 +25,38 @@ let writeQueue = Promise.resolve();
 
 async function readData() {
   await fs.mkdir(DATA_DIR, { recursive: true });
+  let data;
   try {
-    const raw = await fs.readFile(DATA_FILE, "utf8");
-    const data = JSON.parse(raw);
-    return { pois: Array.isArray(data.pois) ? data.pois : [] };
+    data = JSON.parse(await fs.readFile(DATA_FILE, "utf8"));
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    const initial = { pois: [] };
-    await fs.writeFile(DATA_FILE, JSON.stringify(initial, null, 2), "utf8");
-    return initial;
+    data = { pois: [], categories: DEFAULT_CATEGORIES };
   }
+
+  let migrated = false;
+  if (!Array.isArray(data.pois)) {
+    data.pois = [];
+    migrated = true;
+  }
+  if (!Array.isArray(data.categories) || data.categories.length === 0) {
+    data.categories = DEFAULT_CATEGORIES;
+    migrated = true;
+  }
+  // Bestehende POIs ohne Kategorie erhalten eine sinnvolle Standardkategorie.
+  for (const poi of data.pois) {
+    if (!poi.categoryId || !data.categories.some((category) => category.id === poi.categoryId)) {
+      poi.categoryId = "sight";
+      migrated = true;
+    }
+  }
+  if (migrated || !(await fileExists(DATA_FILE))) {
+    await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2), "utf8");
+  }
+  return data;
+}
+
+async function fileExists(file) {
+  try { await fs.access(file); return true; } catch { return false; }
 }
 
 async function updateData(mutator) {
@@ -47,35 +79,44 @@ function cleanText(value, maxLength) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
 
-function validatePoi(body) {
+function validatePoi(body, categories) {
   const title = cleanText(body.title, 100);
   const description = cleanText(body.description, 2000);
   const address = cleanText(body.address, 300);
   const author = cleanText(body.author, 80);
+  const categoryId = cleanText(body.categoryId, 50);
   const lat = Number(body.lat);
   const lng = Number(body.lng);
 
   if (!title || !description || !address || !author) {
     return { error: "Bitte fülle alle Felder aus." };
   }
+  if (!categories.some((category) => category.id === categoryId)) {
+    return { error: "Bitte wähle eine gültige Kategorie aus." };
+  }
   if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
       lat < -90 || lat > 90 || lng < -180 || lng > 180) {
     return { error: "Die ausgewählte Kartenposition ist ungültig." };
   }
-  return { poi: { title, description, address, author, lat, lng } };
+  return { poi: { title, description, address, author, categoryId, lat, lng } };
 }
 
 app.get("/", (req, res) => {
   res.render("index", { title: "Stadtapp" });
 });
 
+app.get("/api/categories", async (req, res, next) => {
+  try {
+    const data = await readData();
+    res.json(data.categories);
+  } catch (error) { next(error); }
+});
+
 app.get("/api/pois", async (req, res, next) => {
   try {
     const data = await readData();
     res.json(data.pois);
-  } catch (error) {
-    next(error);
-  }
+  } catch (error) { next(error); }
 });
 
 // Reverse-Geocoding über Nominatim; der API-Aufruf erfolgt serverseitig.
@@ -90,13 +131,9 @@ app.get("/api/reverse-geocode", async (req, res) => {
   try {
     const url = new URL("https://nominatim.openstreetmap.org/reverse");
     url.search = new URLSearchParams({
-      format: "jsonv2",
-      lat: String(lat),
-      lon: String(lng),
-      zoom: "18",
-      addressdetails: "1"
+      format: "jsonv2", lat: String(lat), lon: String(lng),
+      zoom: "18", addressdetails: "1"
     }).toString();
-
     const response = await fetch(url, {
       headers: {
         "User-Agent": "KarlsruheStadtApp/1.0 (WINFO student project)",
@@ -115,41 +152,33 @@ app.get("/api/reverse-geocode", async (req, res) => {
 
 app.post("/api/pois", async (req, res, next) => {
   try {
-    const checked = validatePoi(req.body);
+    const data = await readData();
+    const checked = validatePoi(req.body, data.categories);
     if (checked.error) return res.status(400).json({ error: checked.error });
-
-    const poi = await updateData((data) => {
+    const poi = await updateData((current) => {
       const created = { id: randomUUID(), ...checked.poi, createdAt: new Date().toISOString() };
-      data.pois.push(created);
+      current.pois.push(created);
       return created;
     });
     res.status(201).json(poi);
-  } catch (error) {
-    next(error);
-  }
+  } catch (error) { next(error); }
 });
 
 app.put("/api/pois/:id", async (req, res, next) => {
   try {
-    const checked = validatePoi(req.body);
+    const data = await readData();
+    const checked = validatePoi(req.body, data.categories);
     if (checked.error) return res.status(400).json({ error: checked.error });
-
-    const updated = await updateData((data) => {
-      const index = data.pois.findIndex((poi) => poi.id === req.params.id);
+    const updated = await updateData((current) => {
+      const index = current.pois.findIndex((poi) => poi.id === req.params.id);
       if (index === -1) return null;
-      const changed = {
-        ...data.pois[index],
-        ...checked.poi,
-        updatedAt: new Date().toISOString()
-      };
-      data.pois[index] = changed;
+      const changed = { ...current.pois[index], ...checked.poi, updatedAt: new Date().toISOString() };
+      current.pois[index] = changed;
       return changed;
     });
     if (!updated) return res.status(404).json({ error: "POI nicht gefunden." });
     res.json(updated);
-  } catch (error) {
-    next(error);
-  }
+  } catch (error) { next(error); }
 });
 
 app.delete("/api/pois/:id", async (req, res, next) => {
@@ -162,9 +191,7 @@ app.delete("/api/pois/:id", async (req, res, next) => {
     });
     if (!deleted) return res.status(404).json({ error: "POI nicht gefunden." });
     res.status(204).end();
-  } catch (error) {
-    next(error);
-  }
+  } catch (error) { next(error); }
 });
 
 app.use((error, req, res, next) => {
