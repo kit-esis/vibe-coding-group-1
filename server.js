@@ -34,7 +34,8 @@ async function readData() {
   }
 
   let migrated = false;
-  if (!Array.isArray(data.tours)) { data.tours = []; migrated = true; }\n  if (!Array.isArray(data.pois)) {
+  if (!Array.isArray(data.tours)) { data.tours = []; migrated = true; }
+  if (!Array.isArray(data.pois)) {
     data.pois = [];
     migrated = true;
   }
