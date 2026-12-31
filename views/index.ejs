@@ -105,7 +105,7 @@
     .poi-popup { min-width: 190px; max-width: 260px; }
     .poi-popup h3 { margin: 0 0 7px; color: #17212b; font-size: 15px; }
     .poi-popup p { margin: 5px 0; color: #46535e; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
-    .poi-popup .poi-author { color: #75818b; }
+    .poi-popup .poi-author { color: #75818b; }\n    .route-panel { position: absolute; z-index: 850; right: 24px; bottom: 24px; width: min(330px, calc(100% - 48px)); padding: 14px; border: 1px solid #dce4e8; border-radius: 12px; background: white; box-shadow: 0 8px 28px #17212b25; }\n    .route-panel[hidden] { display: none; }\n    .route-controls { display: flex; align-items: center; gap: 8px; }\n    .route-controls select { flex: 1; min-width: 0; border: 1px solid #dce4e8; border-radius: 8px; padding: 8px; background: white; }\n    .route-summary { margin: 9px 0 0; color: #34424e; font-size: 13px; line-height: 1.45; }\n    .route-hide { border: 0; border-radius: 8px; padding: 8px 10px; background: #edf1f3; cursor: pointer; }\n    .route-button { border: 0; border-radius: 7px; padding: 7px 9px; color: white; background: #176b55; font-size: 12px; font-weight: 650; cursor: pointer; }\n    .result-actions { display: flex; gap: 6px; margin: 4px 8px 8px; }
     .popup-actions { display: flex; gap: 7px; margin-top: 10px; }
     .popup-actions button { border: 0; border-radius: 7px; padding: 7px 9px; background: #edf3f1; color: #176b55; font-size: 12px; font-weight: 650; cursor: pointer; }
     .popup-actions button.delete { color: #a52c2c; background: #fff0ef; }
@@ -125,7 +125,7 @@
       .poi-sidebar.collapsed + .sidebar-toggle { left: 12px; }
       #map { border: 0; border-radius: 0; box-shadow: none; }
       .leaflet-bottom { margin-bottom: env(safe-area-inset-bottom); }
-      .dialog { padding: 20px; }
+      .dialog { padding: 20px; }\n      .route-panel { right: 12px; bottom: 22px; width: min(330px, calc(100% - 24px)); }
     }
   </style>
 </head>
@@ -161,7 +161,7 @@
       <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Seitenleiste einklappen">‹</button>
       <div class="map-main">
         <div class="pick-hint" id="pickHint">Tippe auf die Karte, um den Ort auszuwählen · Abbrechen mit Esc</div>
-        <div id="map" role="application" aria-label="Karte von Karlsruhe. Mit Maus, Touch oder Tastatur verschiebbar und zoombar."></div>
+        <div id="map" role="application" aria-label="Karte von Karlsruhe. Mit Maus, Touch oder Tastatur verschiebbar und zoombar."></div>\n        <section class="route-panel" id="routePanel" hidden aria-live="polite">\n          <div class="route-controls">\n            <label for="routeMode">Route:</label>\n            <select id="routeMode"><option value="walking">Zu Fuß</option><option value="cycling">Fahrrad</option><option value="driving">Auto</option></select>\n            <button class="route-hide" id="hideRoute" type="button">Ausblenden</button>\n          </div>\n          <p class="route-summary" id="routeSummary">Route wird berechnet …</p>\n        </section>
       </div>
     </section>
   </main>
@@ -222,7 +222,7 @@
     const deleteButton = document.getElementById("deletePoiButton");
     let pickingLocation = false;
     let selectedPosition = null;
-    let editingId = null;
+    let editingId = null;\n    let routeDestination = null;\n    let routeLayer = null;\n    let routeRequestId = 0;
 
     function categoryFor(poi) {
       return categoriesById.get(poi.categoryId) || categoriesById.get("sight") || {
@@ -356,7 +356,7 @@
         map.closePopup();
         deletePoi(poi.id);
       });
-      actions.append(edit, remove);
+      const route = document.createElement("button");\n      route.type = "button";\n      route.className = "route-button";\n      route.textContent = "Route hierher";\n      route.addEventListener("click", () => { map.closePopup(); planRoute({ lat: poi.lat, lng: poi.lng, name: poi.title }); });\n      actions.append(route, edit, remove);
       container.append(heading, categoryLine, description, address, author, actions);
       return container;
     }
@@ -442,6 +442,86 @@
       }
     }
 
+
+    function clearRoute() {
+      routeRequestId++;
+      if (routeLayer) map.removeLayer(routeLayer);
+      routeLayer = null;
+      routeDestination = null;
+      document.getElementById("routePanel").hidden = true;
+    }
+
+    function formatDistance(meters) {
+      return meters >= 1000 ? (meters / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " km" : Math.round(meters) + " m";
+    }
+
+    function formatDuration(seconds) {
+      const minutes = Math.max(1, Math.round(seconds / 60));
+      if (minutes < 60) return minutes + " Min.";
+      const hours = Math.floor(minutes / 60);
+      const rest = minutes % 60;
+      return hours + " Std." + (rest ? " " + rest + " Min." : "");
+    }
+
+    async function planRoute(destination) {
+      if (!navigator.geolocation) {
+        window.alert("Dein Browser unterstützt keine Standortbestimmung. Eine Route kann deshalb nicht gestartet werden.");
+        return;
+      }
+      routeDestination = destination;
+      const panel = document.getElementById("routePanel");
+      const summary = document.getElementById("routeSummary");
+      panel.hidden = false;
+      summary.textContent = "Dein Standort wird ermittelt. Bitte erlaube den Standortzugriff …";
+      navigator.geolocation.getCurrentPosition(async (position) => {
+        if (!routeDestination || routeDestination !== destination) return;
+        await calculateRoute(position.coords.latitude, position.coords.longitude, destination);
+      }, (error) => {
+        summary.textContent = error.code === error.PERMISSION_DENIED
+          ? "Standortzugriff verweigert. Erlaube den Standortzugriff in den Browser-Einstellungen und versuche es erneut."
+          : "Dein Standort konnte nicht ermittelt werden. Bitte prüfe die Standortdienste und versuche es erneut.";
+      }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+    }
+
+    async function calculateRoute(startLat, startLng, destination) {
+      const requestId = ++routeRequestId;
+      const panel = document.getElementById("routePanel");
+      const summary = document.getElementById("routeSummary");
+      const mode = document.getElementById("routeMode").value;
+      summary.textContent = "Route wird berechnet …";
+      if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+      try {
+        const params = new URLSearchParams({
+          profile: mode, startLat, startLng, endLat: destination.lat, endLng: destination.lng
+        });
+        const response = await fetch("/api/route?" + params);
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Die Route konnte nicht berechnet werden.");
+        if (requestId !== routeRequestId) return;
+        routeLayer = L.geoJSON(result.geometry, {
+          style: { color: "#176b55", weight: 6, opacity: 0.85, lineCap: "round", lineJoin: "round" }
+        }).addTo(map);
+        map.fitBounds(routeLayer.getBounds(), { padding: [45, 45], maxZoom: 16 });
+        const modeName = { walking: "Zu Fuß", cycling: "Fahrrad", driving: "Auto" }[mode];
+        summary.textContent = modeName + " nach " + destination.name + ": " +
+          formatDistance(result.distance) + " · ca. " + formatDuration(result.duration) + ".";
+      } catch (error) {
+        if (requestId === routeRequestId) summary.textContent = error.message;
+      }
+    }
+
+    document.getElementById("routeMode").addEventListener("change", () => {
+      if (!routeDestination) return;
+      if (!navigator.geolocation) return;
+      document.getElementById("routeSummary").textContent = "Dein Standort wird erneut ermittelt …";
+      navigator.geolocation.getCurrentPosition((position) => {
+        if (routeDestination) calculateRoute(position.coords.latitude, position.coords.longitude, routeDestination);
+      }, () => {
+        document.getElementById("routeSummary").textContent = "Standort nicht verfügbar. Bitte erlaube den Standortzugriff und versuche es erneut.";
+      }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+    });
+    document.getElementById("hideRoute").addEventListener("click", clearRoute);
+
     function clearExternalMarkers() {
       externalSearchMarkers.forEach((marker) => map.removeLayer(marker));
       externalSearchMarkers = [];
@@ -450,7 +530,7 @@
     function addExternalResult(result) {
       clearExternalMarkers();
       const marker = L.marker([result.lat, result.lng]).addTo(map);
-      marker.bindPopup("<strong>" + escapeHtml(result.name) + "</strong><br>" + escapeHtml(result.address)).openPopup();
+      const popup = document.createElement("div");\n      const heading = document.createElement("strong"); heading.textContent = result.name;\n      const address = document.createElement("p"); address.textContent = result.address;\n      const routeButton = document.createElement("button"); routeButton.type = "button"; routeButton.className = "route-button"; routeButton.textContent = "Route hierher";\n      routeButton.addEventListener("click", () => planRoute({ lat: result.lat, lng: result.lng, name: result.name }));\n      popup.append(heading, address, routeButton);\n      marker.bindPopup(popup).openPopup();
       externalSearchMarkers.push(marker);
       map.flyTo([result.lat, result.lng], 17, { duration: 0.6 });
       document.getElementById("searchResults").classList.remove("open");
