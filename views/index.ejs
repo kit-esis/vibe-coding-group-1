@@ -507,6 +507,7 @@
       routeLayer = null;
       routeDestination = null;
       document.getElementById("routePanel").hidden = true;
+      if (typeof clearDisplayedTour === "function") clearDisplayedTour();
     }
 
     function formatDistance(meters) {
@@ -631,6 +632,9 @@
       document.getElementById("deleteTourButton").hidden = !tour;
       document.getElementById("saveTourButton").textContent = tour ? "Änderungen speichern" : "Tour speichern";
       tourPicking = true;
+      categories.forEach((category) => visibleCategories.add(category.id));
+      document.querySelectorAll("#filterOptions input").forEach((input) => { input.checked = true; });
+      applyCategoryFilters();
       renderTourSelection();
       document.getElementById("tourSelectionHint").textContent = "Klicke die POI-Markierungen auf der Karte in der gewünschten Reihenfolge an. Erneuter Klick entfernt einen POI.";
       document.getElementById("toursModal").classList.remove("visible");
