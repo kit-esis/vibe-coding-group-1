@@ -347,6 +347,7 @@ app.delete("/api/pois/:id", async (req, res, next) => {
       const index = data.pois.findIndex((poi) => poi.id === req.params.id);
       if (index === -1) return false;
       data.pois.splice(index, 1);
+      data.tours = data.tours.map((tour) => ({ ...tour, poiIds: tour.poiIds.filter((poiId) => poiId !== req.params.id) })).filter((tour) => tour.poiIds.length >= 2);
       return true;
     });
     if (!deleted) return res.status(404).json({ error: "POI nicht gefunden." });
