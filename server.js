@@ -34,7 +34,7 @@ async function readData() {
   }
 
   let migrated = false;
-  if (!Array.isArray(data.pois)) {
+  if (!Array.isArray(data.tours)) { data.tours = []; migrated = true; }\n  if (!Array.isArray(data.pois)) {
     data.pois = [];
     migrated = true;
   }
@@ -186,6 +186,97 @@ app.get("/api/route", async (req, res) => {
     console.error("Routenberechnung fehlgeschlagen:", error.message);
     res.status(502).json({ error: "Der Routendienst ist gerade nicht erreichbar. Bitte versuche es später erneut." });
   }
+});
+
+
+// Mehrpunkt-Routing für gespeicherte Touren (Reihenfolge der POIs bleibt erhalten).
+app.post("/api/route", async (req, res) => {
+  const { profile, points } = req.body || {};
+  const profiles = { walking: "routed-foot", cycling: "routed-bike", driving: "routed-car" };
+  if (!profiles[profile] || !Array.isArray(points) || points.length < 2 || points.length > 50 ||
+      points.some((point) => !Number.isFinite(Number(point.lat)) || !Number.isFinite(Number(point.lng)) ||
+        Number(point.lat) < -90 || Number(point.lat) > 90 || Number(point.lng) < -180 || Number(point.lng) > 180)) {
+    return res.status(400).json({ error: "Ungültige Tourdaten." });
+  }
+  try {
+    const coordinates = points.map((point) => Number(point.lng) + "," + Number(point.lat)).join(";");
+    const url = `https://routing.openstreetmap.de/${profiles[profile]}/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=false`;
+    const response = await fetch(url, {
+      headers: { "User-Agent": "KarlsruheStadtApp/1.0 (WINFO student project)" },
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!response.ok) throw new Error("Routing service returned " + response.status);
+    const data = await response.json();
+    if (data.code !== "Ok" || !data.routes || !data.routes.length) {
+      return res.status(404).json({ error: "Für diese Tour wurde keine vollständige Route gefunden." });
+    }
+    const route = data.routes[0];
+    res.json({ geometry: route.geometry, distance: route.distance, duration: route.duration });
+  } catch (error) {
+    console.error("Tour-Routing fehlgeschlagen:", error.message);
+    res.status(502).json({ error: "Der Routendienst ist gerade nicht erreichbar. Bitte versuche es später erneut." });
+  }
+});
+
+app.get("/api/tours", async (req, res, next) => {
+  try { const data = await readData(); res.json(data.tours); }
+  catch (error) { next(error); }
+});
+
+function validateTour(body, data) {
+  const name = cleanText(body.name, 100);
+  const mode = cleanText(body.mode, 20);
+  const poiIds = Array.isArray(body.poiIds) ? body.poiIds.map((id) => cleanText(id, 80)) : [];
+  if (!name) return { error: "Bitte gib der Tour einen Namen." };
+  if (!["walking", "cycling", "driving"].includes(mode)) return { error: "Bitte wähle eine gültige Fortbewegungsart." };
+  if (poiIds.length < 2) return { error: "Eine Tour benötigt mindestens zwei POIs." };
+  if (new Set(poiIds).size !== poiIds.length || poiIds.some((id) => !data.pois.some((poi) => poi.id === id))) {
+    return { error: "Die ausgewählten POIs sind ungültig oder nicht mehr vorhanden." };
+  }
+  return { tour: { name, mode, poiIds } };
+}
+
+app.post("/api/tours", async (req, res, next) => {
+  try {
+    const created = await updateData((data) => {
+      const checked = validateTour(req.body, data);
+      if (checked.error) return { error: checked.error };
+      const tour = { id: randomUUID(), ...checked.tour, createdAt: new Date().toISOString() };
+      data.tours.push(tour);
+      return { tour };
+    });
+    if (created.error) return res.status(400).json({ error: created.error });
+    res.status(201).json(created.tour);
+  } catch (error) { next(error); }
+});
+
+app.put("/api/tours/:id", async (req, res, next) => {
+  try {
+    const updated = await updateData((data) => {
+      const index = data.tours.findIndex((tour) => tour.id === req.params.id);
+      if (index < 0) return { missing: true };
+      const checked = validateTour(req.body, data);
+      if (checked.error) return { error: checked.error };
+      data.tours[index] = { ...data.tours[index], ...checked.tour, updatedAt: new Date().toISOString() };
+      return { tour: data.tours[index] };
+    });
+    if (updated.missing) return res.status(404).json({ error: "Tour nicht gefunden." });
+    if (updated.error) return res.status(400).json({ error: updated.error });
+    res.json(updated.tour);
+  } catch (error) { next(error); }
+});
+
+app.delete("/api/tours/:id", async (req, res, next) => {
+  try {
+    const deleted = await updateData((data) => {
+      const index = data.tours.findIndex((tour) => tour.id === req.params.id);
+      if (index < 0) return false;
+      data.tours.splice(index, 1);
+      return true;
+    });
+    if (!deleted) return res.status(404).json({ error: "Tour nicht gefunden." });
+    res.status(204).end();
+  } catch (error) { next(error); }
 });
 
 // Reverse-Geocoding über Nominatim; der API-Aufruf erfolgt serverseitig.
