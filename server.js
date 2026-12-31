@@ -119,7 +119,44 @@ app.get("/api/pois", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-// Reverse-Geocoding über Nominatim; der API-Aufruf erfolgt serverseitig.
+
+// Suche nach externen Adressen/Orten in Karlsruhe (OpenStreetMap Nominatim).
+app.get("/api/search-addresses", async (req, res) => {
+  const query = cleanText(req.query.q, 120);
+  if (query.length < 3) return res.json([]);
+  try {
+    const url = new URL("https://nominatim.openstreetmap.org/search");
+    url.search = new URLSearchParams({
+      q: query + ", Karlsruhe, Deutschland",
+      format: "jsonv2",
+      addressdetails: "1",
+      limit: "8",
+      countrycodes: "de",
+      viewbox: "8.30,49.08,8.55,48.95",
+      bounded: "1"
+    }).toString();
+    const response = await fetch(url, {
+      headers: {
+        "User-Agent": "KarlsruheStadtApp/1.0 (WINFO student project)",
+        "Accept-Language": "de"
+      },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) throw new Error("Nominatim request failed");
+    const results = await response.json();
+    res.json(results.map((item) => ({
+      name: item.name || item.display_name.split(",")[0],
+      address: item.display_name,
+      lat: Number(item.lat),
+      lng: Number(item.lon),
+      type: item.type || item.class || "Ort"
+    })).filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng)));
+  } catch (error) {
+    console.error("Adresssuche fehlgeschlagen:", error.message);
+    res.status(502).json({ error: "Die Adresssuche ist gerade nicht verfügbar." });
+  }
+});
+\n// Reverse-Geocoding über Nominatim; der API-Aufruf erfolgt serverseitig.
 app.get("/api/reverse-geocode", async (req, res) => {
   const lat = Number(req.query.lat);
   const lng = Number(req.query.lng);
