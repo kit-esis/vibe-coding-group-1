@@ -117,7 +117,12 @@
       .new-poi { padding: 9px 11px; font-size: 12px; white-space: nowrap; }
       .filter-button { padding: 8px 9px; font-size: 12px; }
       .filter-panel { right: -80px; }
-      .map-wrap { padding: 0; }
+      .map-wrap { padding: 0; gap: 0; }
+      .poi-sidebar { position: absolute; z-index: 900; top: 10px; bottom: 10px; left: 10px; width: min(290px, calc(100% - 20px)); flex: none; }
+      .poi-sidebar.collapsed { display: none; }
+      .map-main { position: absolute; inset: 0; }
+      .sidebar-toggle { top: 12px; left: min(300px, calc(100vw - 50px)); }
+      .poi-sidebar.collapsed + .sidebar-toggle { left: 12px; }
       #map { border: 0; border-radius: 0; box-shadow: none; }
       .leaflet-bottom { margin-bottom: env(safe-area-inset-bottom); }
       .dialog { padding: 20px; }
