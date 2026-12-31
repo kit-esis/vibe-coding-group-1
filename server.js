@@ -27,13 +27,17 @@ async function readData() {
   }
 }
 
-async function saveData(data) {
-  // Serialisiert Schreibvorgänge und ersetzt die Datei atomar.
+async function updateData(mutator) {
+  // Lesen, Ändern und Schreiben gemeinsam serialisieren, damit parallele
+  // Requests keine Änderungen gegenseitig überschreiben.
   const operation = writeQueue.then(async () => {
+    const data = await readData();
+    const result = await mutator(data);
     await fs.mkdir(DATA_DIR, { recursive: true });
     const tempFile = DATA_FILE + ".tmp";
     await fs.writeFile(tempFile, JSON.stringify(data, null, 2), "utf8");
     await fs.rename(tempFile, DATA_FILE);
+    return result;
   });
   writeQueue = operation.catch(() => {});
   return operation;
@@ -114,10 +118,11 @@ app.post("/api/pois", async (req, res, next) => {
     const checked = validatePoi(req.body);
     if (checked.error) return res.status(400).json({ error: checked.error });
 
-    const data = await readData();
-    const poi = { id: randomUUID(), ...checked.poi, createdAt: new Date().toISOString() };
-    data.pois.push(poi);
-    await saveData(data);
+    const poi = await updateData((data) => {
+      const created = { id: randomUUID(), ...checked.poi, createdAt: new Date().toISOString() };
+      data.pois.push(created);
+      return created;
+    });
     res.status(201).json(poi);
   } catch (error) {
     next(error);
@@ -129,17 +134,18 @@ app.put("/api/pois/:id", async (req, res, next) => {
     const checked = validatePoi(req.body);
     if (checked.error) return res.status(400).json({ error: checked.error });
 
-    const data = await readData();
-    const index = data.pois.findIndex((poi) => poi.id === req.params.id);
-    if (index === -1) return res.status(404).json({ error: "POI nicht gefunden." });
-
-    const updated = {
-      ...data.pois[index],
-      ...checked.poi,
-      updatedAt: new Date().toISOString()
-    };
-    data.pois[index] = updated;
-    await saveData(data);
+    const updated = await updateData((data) => {
+      const index = data.pois.findIndex((poi) => poi.id === req.params.id);
+      if (index === -1) return null;
+      const changed = {
+        ...data.pois[index],
+        ...checked.poi,
+        updatedAt: new Date().toISOString()
+      };
+      data.pois[index] = changed;
+      return changed;
+    });
+    if (!updated) return res.status(404).json({ error: "POI nicht gefunden." });
     res.json(updated);
   } catch (error) {
     next(error);
@@ -148,11 +154,13 @@ app.put("/api/pois/:id", async (req, res, next) => {
 
 app.delete("/api/pois/:id", async (req, res, next) => {
   try {
-    const data = await readData();
-    const index = data.pois.findIndex((poi) => poi.id === req.params.id);
-    if (index === -1) return res.status(404).json({ error: "POI nicht gefunden." });
-    data.pois.splice(index, 1);
-    await saveData(data);
+    const deleted = await updateData((data) => {
+      const index = data.pois.findIndex((poi) => poi.id === req.params.id);
+      if (index === -1) return false;
+      data.pois.splice(index, 1);
+      return true;
+    });
+    if (!deleted) return res.status(404).json({ error: "POI nicht gefunden." });
     res.status(204).end();
   } catch (error) {
     next(error);
