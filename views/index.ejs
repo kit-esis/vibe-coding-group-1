@@ -112,7 +112,14 @@
     .route-controls select { flex: 1; min-width: 0; border: 1px solid #dce4e8; border-radius: 8px; padding: 8px; background: white; }
     .route-summary { margin: 9px 0 0; color: #34424e; font-size: 13px; line-height: 1.45; }
     .route-hide { border: 0; border-radius: 8px; padding: 8px 10px; background: #edf1f3; cursor: pointer; }
-    .tour-dialog { width: min(100%, 620px); }\n    .tour-list-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px; border:1px solid #e8edef; border-radius:10px; margin:7px 0; }\n    .tour-list-item strong { display:block; font-size:13px; }\n    .tour-list-item small { color:#71808a; font-size:11px; }\n    .tour-poi-row { display:flex; align-items:center; gap:8px; padding:7px; border:1px solid #edf0f2; border-radius:8px; margin:5px 0; font-size:13px; }\n    .tour-poi-row button { border:0; border-radius:6px; padding:5px 8px; background:#edf1f3; cursor:pointer; }\n    .tour-selection-hint { color:#687581; font-size:12px; margin:8px 0; }\n    .route-button { border: 0; border-radius: 7px; padding: 7px 9px; color: white; background: #176b55; font-size: 12px; font-weight: 650; cursor: pointer; }
+    .tour-dialog { width: min(100%, 620px); }
+    .tour-list-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px; border:1px solid #e8edef; border-radius:10px; margin:7px 0; }
+    .tour-list-item strong { display:block; font-size:13px; }
+    .tour-list-item small { color:#71808a; font-size:11px; }
+    .tour-poi-row { display:flex; align-items:center; gap:8px; padding:7px; border:1px solid #edf0f2; border-radius:8px; margin:5px 0; font-size:13px; }
+    .tour-poi-row button { border:0; border-radius:6px; padding:5px 8px; background:#edf1f3; cursor:pointer; }
+    .tour-selection-hint { color:#687581; font-size:12px; margin:8px 0; }
+    .route-button { border: 0; border-radius: 7px; padding: 7px 9px; color: white; background: #176b55; font-size: 12px; font-weight: 650; cursor: pointer; }
     .result-actions { display: flex; gap: 6px; margin: 4px 8px 8px; }
     .popup-actions { display: flex; gap: 7px; margin-top: 10px; }
     .popup-actions button { border: 0; border-radius: 7px; padding: 7px 9px; background: #edf3f1; color: #176b55; font-size: 12px; font-weight: 650; cursor: pointer; }
@@ -157,7 +164,8 @@
           <div id="filterOptions"></div>
         </div>
       </div>
-      <button class="filter-button" id="toursButton" type="button">Touren</button>\n      <button class="new-poi" id="newPoiButton" type="button">＋ Neuer POI</button>
+      <button class="filter-button" id="toursButton" type="button">Touren</button>
+      <button class="new-poi" id="newPoiButton" type="button">＋ Neuer POI</button>
     </header>
 
     <section class="map-wrap" aria-label="Interaktive Karte von Karlsruhe">
@@ -240,7 +248,8 @@
       </form>
     </div>
   </div>
-\n  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script>
     const karlsruhe = [49.0069, 8.4037];
     const map = L.map("map", { center: karlsruhe, zoom: 13, minZoom: 3, maxZoom: 19, scrollWheelZoom: true });
@@ -266,7 +275,13 @@
     let editingId = null;
     let routeDestination = null;
     let routeLayer = null;
-    let routeRequestId = 0;\n    let tours = [];\n    let editingTourId = null;\n    let tourPicking = false;\n    let selectedTourPoiIds = [];\n    let tourDisplayLayer = null;\n    let tourNumberMarkers = [];
+    let routeRequestId = 0;
+    let tours = [];
+    let editingTourId = null;
+    let tourPicking = false;
+    let selectedTourPoiIds = [];
+    let tourDisplayLayer = null;
+    let tourNumberMarkers = [];
 
     function categoryFor(poi) {
       return categoriesById.get(poi.categoryId) || categoriesById.get("sight") || {
@@ -976,7 +991,8 @@
       }
     });
 
-    loadTours().catch((error) => console.warn(error));\n    loadPois().catch((error) => {
+    loadTours().catch((error) => console.warn(error));
+    loadPois().catch((error) => {
       console.error(error);
       window.alert("Die gespeicherten POIs konnten nicht geladen werden.");
     });
