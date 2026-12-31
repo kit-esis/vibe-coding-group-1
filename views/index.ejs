@@ -113,7 +113,9 @@
       .brand-mark { width: 33px; height: 33px; flex-basis: 33px; }
       .brand-name { font-size: 16px; }
       .brand-subtitle { font-size: 9px; }
-      .new-poi { padding: 9px 11px; font-size: 12px; white-space: nowrap; }\n      .filter-button { padding: 8px 9px; font-size: 12px; }\n      .filter-panel { right: -80px; }
+      .new-poi { padding: 9px 11px; font-size: 12px; white-space: nowrap; }
+      .filter-button { padding: 8px 9px; font-size: 12px; }
+      .filter-panel { right: -80px; }
       .map-wrap { padding: 0; }
       #map { border: 0; border-radius: 0; box-shadow: none; }
       .leaflet-bottom { margin-bottom: env(safe-area-inset-bottom); }
@@ -562,7 +564,7 @@
         document.getElementById("searchResults").classList.remove("open");
         return;
       }
-      searchTimer = setTimeout(() => searchPlaces(query), 450);
+      searchTimer = setTimeout(() => searchPlaces(query), 1100);
     });
     searchInput.addEventListener("keydown", (event) => {
       if (event.key === "Escape") document.getElementById("searchResults").classList.remove("open");
