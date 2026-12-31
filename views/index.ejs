@@ -112,7 +112,7 @@
     .route-controls select { flex: 1; min-width: 0; border: 1px solid #dce4e8; border-radius: 8px; padding: 8px; background: white; }
     .route-summary { margin: 9px 0 0; color: #34424e; font-size: 13px; line-height: 1.45; }
     .route-hide { border: 0; border-radius: 8px; padding: 8px 10px; background: #edf1f3; cursor: pointer; }
-    .route-button { border: 0; border-radius: 7px; padding: 7px 9px; color: white; background: #176b55; font-size: 12px; font-weight: 650; cursor: pointer; }
+    .tour-dialog { width: min(100%, 620px); }\n    .tour-list-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px; border:1px solid #e8edef; border-radius:10px; margin:7px 0; }\n    .tour-list-item strong { display:block; font-size:13px; }\n    .tour-list-item small { color:#71808a; font-size:11px; }\n    .tour-poi-row { display:flex; align-items:center; gap:8px; padding:7px; border:1px solid #edf0f2; border-radius:8px; margin:5px 0; font-size:13px; }\n    .tour-poi-row button { border:0; border-radius:6px; padding:5px 8px; background:#edf1f3; cursor:pointer; }\n    .tour-selection-hint { color:#687581; font-size:12px; margin:8px 0; }\n    .route-button { border: 0; border-radius: 7px; padding: 7px 9px; color: white; background: #176b55; font-size: 12px; font-weight: 650; cursor: pointer; }
     .result-actions { display: flex; gap: 6px; margin: 4px 8px 8px; }
     .popup-actions { display: flex; gap: 7px; margin-top: 10px; }
     .popup-actions button { border: 0; border-radius: 7px; padding: 7px 9px; background: #edf3f1; color: #176b55; font-size: 12px; font-weight: 650; cursor: pointer; }
@@ -157,7 +157,7 @@
           <div id="filterOptions"></div>
         </div>
       </div>
-      <button class="new-poi" id="newPoiButton" type="button">＋ Neuer POI</button>
+      <button class="filter-button" id="toursButton" type="button">Touren</button>\n      <button class="new-poi" id="newPoiButton" type="button">＋ Neuer POI</button>
     </header>
 
     <section class="map-wrap" aria-label="Interaktive Karte von Karlsruhe">
@@ -216,7 +216,31 @@
     </form>
   </div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <div class="modal-backdrop" id="toursModal" role="dialog" aria-modal="true" aria-labelledby="toursTitle">
+    <div class="dialog tour-dialog">
+      <h2 id="toursTitle">Touren</h2>
+      <p class="dialog-intro">Erstelle eine Route aus mindestens zwei gespeicherten Orten.</p>
+      <div id="tourList"></div>
+      <div class="dialog-actions">
+        <button class="action primary" id="createTourButton" type="button">＋ Neue Tour</button>
+        <button class="action secondary" id="closeToursButton" type="button">Schließen</button>
+      </div>
+      <form id="tourForm" hidden>
+        <div class="field"><label for="tourName">Name der Tour</label><input id="tourName" maxlength="100" required placeholder="z. B. Karlsruher Klassiker"></div>
+        <div class="field"><label for="tourMode">Empfohlene Fortbewegungsart</label><select id="tourMode"><option value="walking">Zu Fuß</option><option value="cycling">Fahrrad</option><option value="driving">Auto</option></select></div>
+        <p class="tour-selection-hint" id="tourSelectionHint">Klicke die POIs auf der Karte in der gewünschten Reihenfolge an. Mindestens zwei.</p>
+        <div id="tourSelection"></div>
+        <p class="form-error" id="tourError" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="action danger" id="deleteTourButton" type="button" hidden>Tour löschen</button>
+          <button class="action secondary" id="cancelTourEdit" type="button">Abbrechen</button>
+          <button class="action primary" id="saveTourButton" type="submit">Tour speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+\n  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script>
     const karlsruhe = [49.0069, 8.4037];
     const map = L.map("map", { center: karlsruhe, zoom: 13, minZoom: 3, maxZoom: 19, scrollWheelZoom: true });
@@ -242,7 +266,7 @@
     let editingId = null;
     let routeDestination = null;
     let routeLayer = null;
-    let routeRequestId = 0;
+    let routeRequestId = 0;\n    let tours = [];\n    let editingTourId = null;\n    let tourPicking = false;\n    let selectedTourPoiIds = [];\n    let tourDisplayLayer = null;\n    let tourNumberMarkers = [];
 
     function categoryFor(poi) {
       return categoriesById.get(poi.categoryId) || categoriesById.get("sight") || {
@@ -557,6 +581,170 @@
     });
     document.getElementById("hideRoute").addEventListener("click", clearRoute);
 
+
+    function tourPoiNames(tour) {
+      return tour.poiIds.map((id) => poisById.get(id)).filter(Boolean).map((poi) => poi.title);
+    }
+
+    async function loadTours() {
+      const response = await fetch("/api/tours");
+      if (!response.ok) throw new Error("Touren konnten nicht geladen werden.");
+      tours = await response.json();
+      renderTourList();
+    }
+
+    function renderTourList() {
+      const list = document.getElementById("tourList");
+      list.replaceChildren();
+      if (!tours.length) {
+        const empty = document.createElement("p");
+        empty.className = "no-results";
+        empty.textContent = "Noch keine Touren vorhanden.";
+        list.append(empty);
+        return;
+      }
+      tours.forEach((tour) => {
+        const row = document.createElement("div"); row.className = "tour-list-item";
+        const info = document.createElement("div");
+        const title = document.createElement("strong"); title.textContent = tour.name;
+        const detail = document.createElement("small");
+        detail.textContent = tour.poiIds.length + " POIs · " + ({walking:"Zu Fuß",cycling:"Fahrrad",driving:"Auto"}[tour.mode] || tour.mode);
+        info.append(title, detail);
+        const actions = document.createElement("div");
+        const show = document.createElement("button"); show.type="button"; show.className="action primary"; show.textContent="Anzeigen";
+        show.addEventListener("click", () => { document.getElementById("toursModal").classList.remove("visible"); displayTour(tour); });
+        const edit = document.createElement("button"); edit.type="button"; edit.className="action secondary"; edit.textContent="Bearbeiten";
+        edit.addEventListener("click", () => startTourEdit(tour));
+        actions.append(show, edit); row.append(info, actions); list.append(row);
+      });
+    }
+
+    function startTourEdit(tour = null) {
+      editingTourId = tour ? tour.id : null;
+      selectedTourPoiIds = tour ? [...tour.poiIds] : [];
+      document.getElementById("tourForm").hidden = false;
+      document.getElementById("tourName").value = tour ? tour.name : "";
+      document.getElementById("tourMode").value = tour ? tour.mode : "walking";
+      document.getElementById("tourError").textContent = "";
+      document.getElementById("tourError").classList.remove("visible");
+      document.getElementById("deleteTourButton").hidden = !tour;
+      document.getElementById("saveTourButton").textContent = tour ? "Änderungen speichern" : "Tour speichern";
+      tourPicking = true;
+      renderTourSelection();
+      document.getElementById("tourSelectionHint").textContent = "Klicke die POI-Markierungen auf der Karte in der gewünschten Reihenfolge an. Erneuter Klick entfernt einen POI.";
+      document.getElementById("toursModal").classList.remove("visible");
+      window.alert("Tour-Auswahl aktiv: Klicke die POIs auf der Karte in der gewünschten Reihenfolge an. Öffne anschließend wieder „Touren“, um zu speichern.");
+    }
+
+    function toggleTourPoi(id) {
+      const index = selectedTourPoiIds.indexOf(id);
+      if (index >= 0) selectedTourPoiIds.splice(index, 1);
+      else selectedTourPoiIds.push(id);
+      renderTourSelection();
+    }
+
+    function renderTourSelection() {
+      const list = document.getElementById("tourSelection");
+      list.replaceChildren();
+      selectedTourPoiIds.forEach((id, index) => {
+        const poi = poisById.get(id); if (!poi) return;
+        const row = document.createElement("div"); row.className = "tour-poi-row";
+        const name = document.createElement("span"); name.textContent = (index + 1) + ". " + poi.title; name.style.flex = "1";
+        const up = document.createElement("button"); up.type="button"; up.textContent="↑"; up.disabled=index===0;
+        up.addEventListener("click", () => { [selectedTourPoiIds[index-1], selectedTourPoiIds[index]] = [selectedTourPoiIds[index], selectedTourPoiIds[index-1]]; renderTourSelection(); });
+        const down = document.createElement("button"); down.type="button"; down.textContent="↓"; down.disabled=index===selectedTourPoiIds.length-1;
+        down.addEventListener("click", () => { [selectedTourPoiIds[index+1], selectedTourPoiIds[index]] = [selectedTourPoiIds[index], selectedTourPoiIds[index+1]]; renderTourSelection(); });
+        const remove = document.createElement("button"); remove.type="button"; remove.textContent="Entfernen";
+        remove.addEventListener("click", () => { selectedTourPoiIds.splice(index,1); renderTourSelection(); });
+        row.append(name, up, down, remove); list.append(row);
+      });
+      document.getElementById("tourSelectionHint").textContent = selectedTourPoiIds.length + " POIs ausgewählt. Mindestens zwei erforderlich.";
+    }
+
+    function clearDisplayedTour() {
+      if (tourDisplayLayer) map.removeLayer(tourDisplayLayer);
+      tourDisplayLayer = null;
+      tourNumberMarkers.forEach((marker) => map.removeLayer(marker));
+      tourNumberMarkers = [];
+    }
+
+    async function displayTour(tour) {
+      const pois = tour.poiIds.map((id) => poisById.get(id)).filter(Boolean);
+      if (pois.length < 2) { window.alert("Diese Tour hat nicht mehr genügend gültige POIs."); return; }
+      clearRoute();
+      clearDisplayedTour();
+      const requestId = ++routeRequestId;
+      document.getElementById("routePanel").hidden = false;
+      document.getElementById("routeSummary").textContent = "Tourroute wird berechnet …";
+      try {
+        const response = await fetch("/api/route", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profile: tour.mode, points: pois.map((poi) => ({ lat: poi.lat, lng: poi.lng })) })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Die Tourroute konnte nicht berechnet werden.");
+        if (requestId !== routeRequestId) return;
+        tourDisplayLayer = L.geoJSON(result.geometry, {
+          style: { color: "#8657c5", weight: 6, opacity: .88, lineCap: "round", lineJoin: "round" }
+        }).addTo(map);
+        pois.forEach((poi, index) => {
+          const number = L.marker([poi.lat, poi.lng], {
+            icon: L.divIcon({
+              className: "tour-number-icon",
+              html: '<span style="display:grid;place-items:center;width:30px;height:30px;border:3px solid white;border-radius:50%;background:#6541a5;color:white;font-weight:800;box-shadow:0 2px 8px #17212b66;">' + (index + 1) + '</span>',
+              iconSize:[30,30], iconAnchor:[15,15]
+            }),
+            interactive: false
+          }).addTo(map);
+          tourNumberMarkers.push(number);
+        });
+        map.fitBounds(tourDisplayLayer.getBounds(), { padding:[55,55], maxZoom:16 });
+        document.getElementById("routeSummary").textContent = tour.name + " · " +
+          formatDistance(result.distance) + " · ca. " + formatDuration(result.duration) +
+          " (" + ({walking:"Zu Fuß",cycling:"Fahrrad",driving:"Auto"}[tour.mode]) + ")";
+      } catch (error) {
+        if (requestId === routeRequestId) document.getElementById("routeSummary").textContent = error.message;
+      }
+    }
+
+    document.getElementById("toursButton").addEventListener("click", () => {
+      if (tourPicking) { document.getElementById("toursModal").classList.add("visible"); return; }
+      renderTourList(); document.getElementById("tourForm").hidden = true;
+      document.getElementById("toursModal").classList.add("visible");
+    });
+    document.getElementById("createTourButton").addEventListener("click", () => startTourEdit());
+    document.getElementById("closeToursButton").addEventListener("click", () => document.getElementById("toursModal").classList.remove("visible"));
+    document.getElementById("cancelTourEdit").addEventListener("click", () => {
+      tourPicking = false; editingTourId = null; selectedTourPoiIds = [];
+      document.getElementById("tourForm").hidden = true;
+      document.getElementById("toursModal").classList.add("visible");
+    });
+    document.getElementById("tourForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const error = document.getElementById("tourError");
+      if (selectedTourPoiIds.length < 2) { error.textContent = "Bitte wähle mindestens zwei POIs auf der Karte aus."; error.classList.add("visible"); return; }
+      const payload = { name: document.getElementById("tourName").value, mode: document.getElementById("tourMode").value, poiIds: selectedTourPoiIds };
+      try {
+        const response = await fetch(editingTourId ? "/api/tours/" + encodeURIComponent(editingTourId) : "/api/tours", {
+          method: editingTourId ? "PUT" : "POST", headers: { "Content-Type":"application/json" }, body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Tour konnte nicht gespeichert werden.");
+        tourPicking = false; editingTourId = null; selectedTourPoiIds = [];
+        document.getElementById("tourForm").hidden = true;
+        await loadTours(); document.getElementById("toursModal").classList.add("visible");
+      } catch (err) { error.textContent = err.message; error.classList.add("visible"); }
+    });
+    document.getElementById("deleteTourButton").addEventListener("click", async () => {
+      if (!editingTourId || !window.confirm("Diese Tour wirklich löschen?")) return;
+      const response = await fetch("/api/tours/" + encodeURIComponent(editingTourId), { method:"DELETE" });
+      if (!response.ok) { window.alert("Tour konnte nicht gelöscht werden."); return; }
+      tourPicking = false; editingTourId = null; selectedTourPoiIds = [];
+      document.getElementById("tourForm").hidden = true;
+      await loadTours(); document.getElementById("toursModal").classList.add("visible");
+    });
+
     function clearExternalMarkers() {
       externalSearchMarkers.forEach((marker) => map.removeLayer(marker));
       externalSearchMarkers = [];
@@ -781,7 +969,7 @@
       }
     });
 
-    loadPois().catch((error) => {
+    loadTours().catch((error) => console.warn(error));\n    loadPois().catch((error) => {
       console.error(error);
       window.alert("Die gespeicherten POIs konnten nicht geladen werden.");
     });
