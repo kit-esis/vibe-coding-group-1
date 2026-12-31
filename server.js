@@ -156,7 +156,8 @@ app.get("/api/search-addresses", async (req, res) => {
     res.status(502).json({ error: "Die Adresssuche ist gerade nicht verfügbar." });
   }
 });
-\n// Reverse-Geocoding über Nominatim; der API-Aufruf erfolgt serverseitig.
+
+// Reverse-Geocoding über Nominatim; der API-Aufruf erfolgt serverseitig.
 app.get("/api/reverse-geocode", async (req, res) => {
   const lat = Number(req.query.lat);
   const lng = Number(req.query.lng);
