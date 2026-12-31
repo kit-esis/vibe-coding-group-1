@@ -157,6 +157,37 @@ app.get("/api/search-addresses", async (req, res) => {
   }
 });
 
+
+// Routenberechnung über den öffentlichen OSRM-Dienst von routing.openstreetmap.de.
+app.get("/api/route", async (req, res) => {
+  const { profile, startLat, startLng, endLat, endLng } = req.query;
+  const profiles = { walking: "routed-foot", cycling: "routed-bike", driving: "routed-car" };
+  const coords = [startLat, startLng, endLat, endLng].map(Number);
+  if (!profiles[profile] || coords.some((n) => !Number.isFinite(n)) ||
+      coords[0] < -90 || coords[0] > 90 || coords[2] < -90 || coords[2] > 90 ||
+      coords[1] < -180 || coords[1] > 180 || coords[3] < -180 || coords[3] > 180) {
+    return res.status(400).json({ error: "Ungültige Routendaten." });
+  }
+  try {
+    const [fromLat, fromLng, toLat, toLng] = coords;
+    const url = `https://routing.openstreetmap.de/${profiles[profile]}/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&steps=false`;
+    const response = await fetch(url, {
+      headers: { "User-Agent": "KarlsruheStadtApp/1.0 (WINFO student project)" },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error("Routing service returned " + response.status);
+    const data = await response.json();
+    if (data.code !== "Ok" || !data.routes || !data.routes.length) {
+      return res.status(404).json({ error: "Für diese Strecke wurde keine Route gefunden." });
+    }
+    const route = data.routes[0];
+    res.json({ geometry: route.geometry, distance: route.distance, duration: route.duration });
+  } catch (error) {
+    console.error("Routenberechnung fehlgeschlagen:", error.message);
+    res.status(502).json({ error: "Der Routendienst ist gerade nicht erreichbar. Bitte versuche es später erneut." });
+  }
+});
+
 // Reverse-Geocoding über Nominatim; der API-Aufruf erfolgt serverseitig.
 app.get("/api/reverse-geocode", async (req, res) => {
   const lat = Number(req.query.lat);
